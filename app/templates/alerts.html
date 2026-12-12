@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Alerts Triage - Anomaly Platform{% endblock %}
+{% block content %}
+<div class="panel">
+  <form class="filters" method="get" action="/ui/alerts">
+    <label>
+      Metric:
+      <select name="metric_id">
+        <option value="">All Metrics</option>
+        {% for m in metrics %}
+        <option value="{{ m.metric_id }}" {% if selected_metric_id == m.metric_id %}selected{% endif %}>
+          {{ m.name }}
+        </option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Status:
+      <select name="status">
+        <option value="">All</option>
+        <option value="open" {% if selected_status == "open" %}selected{% endif %}>Open</option>
+        <option value="confirmed" {% if selected_status == "confirmed" %}selected{% endif %}>Confirmed</option>
+        <option value="false_positive" {% if selected_status == "false_positive" %}selected{% endif %}>False Positive</option>
+      </select>
+    </label>
+    <label>
+      Severity:
+      <select name="severity">
+        <option value="">All</option>
+        <option value="high" {% if selected_severity == "high" %}selected{% endif %}>High</option>
+        <option value="medium" {% if selected_severity == "medium" %}selected{% endif %}>Medium</option>
+        <option value="low" {% if selected_severity == "low" %}selected{% endif %}>Low</option>
+      </select>
+    </label>
+    <button type="submit">Filter</button>
+    <span style="color: var(--muted); font-size: 0.85rem;">Total: {{ total }}</span>
+  </form>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Time (UTC)</th>
+        <th>Metric</th>
+        <th>Kind</th>
+        <th>Severity</th>
+        <th>Explanation</th>
+        <th>Status</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for anomaly in anomalies %}
+        {% set metric_name = metric_names.get(anomaly.metric_id, anomaly.metric_id) %}
+        {% include "_alert_row.html" %}
+      {% else %}
+        <tr>
+          <td colspan="7" style="text-align: center; color: var(--muted); padding: 24px;">
+            No anomaly incidents match the current filters.
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

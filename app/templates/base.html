@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}Anomaly Platform{% endblock %}</title>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  {% block head_extra %}{% endblock %}
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card: #131c31;
+      --card-elevated: #19243d;
+      --border: #29354f;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --high: #ef4444;
+      --medium: #f59e0b;
+      --low: #38bdf8;
+      --ok: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: radial-gradient(circle at top right, #16233d 0%, var(--bg) 55%);
+      color: var(--text);
+      padding: 24px;
+      min-height: 100vh;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 14px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    h1 { margin: 0; font-size: 1.35rem; letter-spacing: -0.01em; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(245, 158, 11, 0.14);
+      color: #fcd34d;
+      border: 1px solid rgba(245, 158, 11, 0.35);
+    }
+    .nav {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .nav a {
+      color: var(--muted);
+      text-decoration: none;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      font-weight: 500;
+      border: 1px solid transparent;
+      transition: all 0.15s ease;
+    }
+    .nav a:hover { color: var(--text); background: rgba(148, 163, 184, 0.08); }
+    .nav a.active {
+      color: #7dd3fc;
+      background: var(--accent-soft);
+      border-color: rgba(56, 189, 248, 0.35);
+    }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th { color: var(--muted); font-weight: 600; font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+    .sev-high { background: rgba(239,68,68,0.2); color: #fca5a5; }
+    .sev-medium { background: rgba(245,158,11,0.2); color: #fcd34d; }
+    .sev-low { background: rgba(56,189,248,0.2); color: #7dd3fc; }
+    .status-open { background: rgba(148,163,184,0.2); color: #cbd5e1; }
+    .status-confirmed { background: rgba(34,197,94,0.2); color: #86efac; }
+    .status-false_positive { background: rgba(244,63,94,0.2); color: #fda4af; }
+    button {
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      padding: 6px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.82rem;
+      font-weight: 500;
+      margin-right: 4px;
+      transition: all 0.15s ease;
+    }
+    button:hover { border-color: var(--accent); color: #bae6fd; }
+    button.btn-primary {
+      background: #0284c7;
+      border-color: #38bdf8;
+      color: #ffffff;
+    }
+    button.btn-primary:hover { background: #0369a1; }
+    button.btn-confirm:hover { border-color: var(--ok); color: #86efac; }
+    button.btn-fp:hover { border-color: var(--high); color: #fca5a5; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .filters {
+      display: flex;
+      gap: 12px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    select, input {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 0.85rem;
+    }
+    .narrative { color: #cbd5e1; font-size: 0.82rem; margin-top: 4px; font-style: italic; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>Time-Series Anomaly Platform</h1>
+      <span class="pill" id="firebase-header-badge">
+        Firebase: {{ firebase_config.projectId if firebase_config is defined else (firebase_project_id | default('anamoly-a830a')) }}
+      </span>
+    </div>
+    <nav class="nav">
+      <a href="/ui/dashboard" class="{% if active_page == 'dashboard' %}active{% endif %}">Dashboard</a>
+      <a href="/ui/alerts" class="{% if active_page == 'alerts' %}active{% endif %}">Alerts Triage</a>
+      <a href="/docs">OpenAPI Docs</a>
+      <a href="/metrics-prom">Prometheus</a>
+      <a href="/healthz">Health</a>
+    </nav>
+  </header>
+  {% block content %}{% endblock %}
+</body>
+</html>

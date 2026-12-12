@@ -1,0 +1,31 @@
+<tr id="alert-row-{{ anomaly.anomaly_id }}">
+  <td>{{ anomaly.start_time.strftime("%Y-%m-%d %H:%M") }}</td>
+  <td>{{ metric_name }}</td>
+  <td>{{ anomaly.kind }}</td>
+  <td><span class="badge sev-{{ anomaly.severity }}">{{ anomaly.severity }}</span></td>
+  <td>
+    <div>{{ anomaly.explanation }}</div>
+    {% if anomaly.narrative %}
+      <div class="narrative">Summary: {{ anomaly.narrative }}</div>
+    {% endif %}
+  </td>
+  <td><span class="badge status-{{ anomaly.status }}">{{ anomaly.status }}</span></td>
+  <td>
+    <button
+      class="btn-confirm"
+      hx-post="/ui/alerts/{{ anomaly.anomaly_id }}/feedback"
+      hx-vals='{"label": "confirmed"}'
+      hx-target="#alert-row-{{ anomaly.anomaly_id }}"
+      hx-swap="outerHTML">
+      Confirm
+    </button>
+    <button
+      class="btn-fp"
+      hx-post="/ui/alerts/{{ anomaly.anomaly_id }}/feedback"
+      hx-vals='{"label": "false_positive"}'
+      hx-target="#alert-row-{{ anomaly.anomaly_id }}"
+      hx-swap="outerHTML">
+      False Positive
+    </button>
+  </td>
+</tr>

@@ -1,0 +1,27 @@
+# Environments & secrets
+.env
+.venv/
+venv/
+*firebase-adminsdk*.json
+serviceAccountKey.json
+.firebase/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Coverage & reports
+.coverage
+htmlcov/
+coverage.xml
+
+# Generated artifacts
+evaluation/ground_truth_*.csv
+*.log
+.DS_Store
+Thumbs.db

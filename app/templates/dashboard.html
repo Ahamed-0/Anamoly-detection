@@ -1,0 +1,666 @@
+{% extends "base.html" %}
+{% block title %}Observability Dashboard - Anomaly Platform{% endblock %}
+
+{% block head_extra %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<style>
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .toolbar-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 14px;
+    margin-bottom: 18px;
+  }
+  .kpi-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 16px;
+  }
+  .kpi-label {
+    color: var(--muted);
+    font-size: 0.76rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 6px;
+  }
+  .kpi-value {
+    font-size: 1.55rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .kpi-sub {
+    margin-top: 4px;
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+  .chart-panel {
+    margin-bottom: 18px;
+    padding: 18px;
+  }
+  .chart-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .chart-wrap {
+    position: relative;
+    height: 360px;
+    width: 100%;
+  }
+  .split-grid {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 16px;
+  }
+  @media (max-width: 980px) {
+    .split-grid { grid-template-columns: 1fr; }
+  }
+  .status-banner {
+    display: none;
+    margin-bottom: 14px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: rgba(56, 189, 248, 0.12);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    color: #bae6fd;
+    font-size: 0.86rem;
+  }
+  .status-banner.error {
+    background: rgba(239, 68, 68, 0.14);
+    border-color: rgba(239, 68, 68, 0.4);
+    color: #fecaca;
+  }
+  .empty-state {
+    text-align: center;
+    padding: 32px 16px;
+    color: var(--muted);
+  }
+  .log-item {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.83rem;
+  }
+  .log-item:last-child { border-bottom: none; }
+  .detector-tag {
+    display: inline-block;
+    font-size: 0.72rem;
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: rgba(148, 163, 184, 0.14);
+    color: #cbd5e1;
+    margin-right: 4px;
+    margin-top: 4px;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div id="status-banner" class="status-banner"></div>
+
+<div class="panel toolbar">
+  <div class="toolbar-group">
+    <label for="metric-select" style="font-size: 0.85rem; color: var(--muted);">Metric:</label>
+    <select id="metric-select">
+      {% for m in metrics %}
+      <option value="{{ m.metric_id }}" {% if selected_metric_id == m.metric_id %}selected{% endif %}>
+        {{ m.name }} ({{ m.unit or 'units' }})
+      </option>
+      {% endfor %}
+      {% if not metrics %}
+      <option value="">No metrics registered yet</option>
+      {% endif %}
+    </select>
+    <label for="days-select" style="font-size: 0.85rem; color: var(--muted);">Window:</label>
+    <select id="days-select">
+      <option value="7">Last 7 days</option>
+      <option value="14" selected>Last 14 days</option>
+      <option value="30">Last 30 days</option>
+    </select>
+    <button type="button" id="btn-refresh">Refresh</button>
+    <button type="button" class="btn-primary" id="btn-detect">Run Detection</button>
+  </div>
+
+  <div class="toolbar-group">
+    <select id="sim-profile" title="Synthetic profile">
+      <option value="web_traffic">web_traffic</option>
+      <option value="orders">orders</option>
+      <option value="sensor_temperature">sensor_temperature</option>
+    </select>
+    <button type="button" id="btn-simulate">Simulate 45d + Detect</button>
+  </div>
+</div>
+
+<div class="kpi-grid">
+  <div class="kpi-card">
+    <div class="kpi-label">Total Readings</div>
+    <div class="kpi-value" id="kpi-readings">--</div>
+    <div class="kpi-sub" id="kpi-freshness">Freshness: --</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Open Anomalies</div>
+    <div class="kpi-value" id="kpi-open">--</div>
+    <div class="kpi-sub" id="kpi-anomalies-total">Detected incidents: --</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Sensitivity (k)</div>
+    <div class="kpi-value" id="kpi-k">--</div>
+    <div class="kpi-sub" id="kpi-coldstart">Cold-start status: --</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Firebase Connection</div>
+    <div class="kpi-value" style="font-size: 1.1rem;" id="kpi-firebase-project">{{ firebase_config.projectId }}</div>
+    <div class="kpi-sub" id="kpi-firebase-sdk">Initializing Firebase SDK...</div>
+  </div>
+</div>
+
+<div class="panel chart-panel">
+  <div class="chart-header">
+    <div>
+      <strong id="chart-title">Actual vs Seasonal Baseline &amp; 24h Holt-Winters Forecast</strong>
+      <div style="font-size: 0.8rem; color: var(--muted);" id="chart-subtitle">
+        Select a metric or click "Simulate 45d + Detect" to populate Cloud Firestore.
+      </div>
+    </div>
+  </div>
+  <div class="chart-wrap">
+    <canvas id="metricChart"></canvas>
+  </div>
+</div>
+
+<div class="split-grid">
+  <div class="panel">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+      <strong>Recent Incidents &amp; Explainable Alerts</strong>
+      <a href="/ui/alerts" style="color: #7dd3fc; font-size: 0.82rem; text-decoration: none;">Open Full Triage &rarr;</a>
+    </div>
+    <div style="overflow-x: auto;">
+      <table>
+        <thead>
+          <tr>
+            <th>Time (UTC)</th>
+            <th>Kind / Severity</th>
+            <th>Plain-English Explanation</th>
+            <th>Status</th>
+            <th>Triage</th>
+          </tr>
+        </thead>
+        <tbody id="incidents-tbody">
+          <tr>
+            <td colspan="5" class="empty-state">No incidents loaded yet.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="panel">
+    <strong style="display: block; margin-bottom: 10px;">Adaptive Threshold Audit Log</strong>
+    <div id="threshold-logs-box" style="color: var(--muted); font-size: 0.84rem;">
+      No threshold adjustments logged yet.
+    </div>
+  </div>
+</div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
+  import { getAnalytics, isSupported, logEvent } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-analytics.js";
+  import { getFirestore } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
+
+  const firebaseConfig = {{ firebase_config | tojson }};
+  const firebaseMode = {{ firebase_mode | tojson }};
+  const sdkStatusEl = document.getElementById("kpi-firebase-sdk");
+  let fbAnalytics = null;
+
+  try {
+    const fbApp = initializeApp(firebaseConfig);
+    getFirestore(fbApp);
+    if (await isSupported()) {
+      fbAnalytics = getAnalytics(fbApp);
+      logEvent(fbAnalytics, "dashboard_view", { project_id: firebaseConfig.projectId });
+      sdkStatusEl.textContent = `SDK + Analytics active (${firebaseMode})`;
+    } else {
+      sdkStatusEl.textContent = `SDK active (${firebaseMode})`;
+    }
+  } catch (err) {
+    sdkStatusEl.textContent = `Backend mode: ${firebaseMode}`;
+  }
+
+  window.trackFirebaseEvent = (name, params = {}) => {
+    if (fbAnalytics) {
+      try { logEvent(fbAnalytics, name, params); } catch (_) {}
+    }
+  };
+</script>
+
+<script>
+  const metricSelect = document.getElementById("metric-select");
+  const daysSelect = document.getElementById("days-select");
+  const banner = document.getElementById("status-banner");
+  let chartInstance = null;
+
+  function showBanner(msg, isError = false) {
+    banner.textContent = msg;
+    banner.className = isError ? "status-banner error" : "status-banner";
+    banner.style.display = "block";
+  }
+
+  function hideBanner() {
+    banner.style.display = "none";
+  }
+
+  async function apiJson(url, options = {}) {
+    const resp = await fetch(url, options);
+    const data = await resp.json();
+    if (!resp.ok) {
+      throw new Error(data.detail || `HTTP ${resp.status}`);
+    }
+    return data;
+  }
+
+  function slotKeyFromIso(isoStr) {
+    const d = new Date(isoStr);
+    // Python weekday(): Monday=0..Sunday=6; JS getUTCDay(): Sunday=0..Saturday=6
+    const weekday = (d.getUTCDay() + 6) % 7;
+    const hour = d.getUTCHours();
+    return `${weekday}_${hour}`;
+  }
+
+  function formatUtcShort(isoStr) {
+    const d = new Date(isoStr);
+    return d.toISOString().slice(5, 16).replace("T", " ");
+  }
+
+  function renderChart(readings, baselines, forecast, anomalies, kMultiplier, metricName) {
+    const ctx = document.getElementById("metricChart").getContext("2d");
+    const slotMap = new Map();
+    for (const b of baselines) {
+      slotMap.set(`${b.weekday}_${b.hour}`, b);
+    }
+
+    const timeline = new Map();
+    for (const r of readings) {
+      const slot = slotMap.get(slotKeyFromIso(r.time));
+      let expected = null, bandUpper = null, bandLower = null;
+      if (slot) {
+        const sigma = 1.4826 * Math.max(slot.mad, 1e-6);
+        expected = slot.median;
+        bandUpper = slot.median + kMultiplier * sigma;
+        bandLower = slot.median - kMultiplier * sigma;
+      }
+      timeline.set(r.time, {
+        time: r.time,
+        actual: r.value,
+        expected,
+        bandUpper,
+        bandLower,
+        yhat: null,
+        fcUpper: null,
+        fcLower: null,
+        anomaly: null,
+      });
+    }
+
+    for (const f of forecast) {
+      const existing = timeline.get(f.time) || {
+        time: f.time,
+        actual: null,
+        expected: null,
+        bandUpper: null,
+        bandLower: null,
+      };
+      existing.yhat = f.yhat;
+      existing.fcUpper = f.upper;
+      existing.fcLower = f.lower;
+      timeline.set(f.time, existing);
+    }
+
+    const anomalyByTime = new Map();
+    for (const a of anomalies) {
+      anomalyByTime.set(a.start_time, a);
+    }
+
+    const sorted = Array.from(timeline.values()).sort(
+      (a, b) => new Date(a.time) - new Date(b.time)
+    );
+    const labels = sorted.map((p) => formatUtcShort(p.time));
+    const actuals = sorted.map((p) => p.actual);
+    const expecteds = sorted.map((p) => p.expected);
+    const bandUppers = sorted.map((p) => p.bandUpper);
+    const bandLowers = sorted.map((p) => p.bandLower);
+    const yhats = sorted.map((p) => p.yhat);
+    const fcUppers = sorted.map((p) => p.fcUpper);
+    const fcLowers = sorted.map((p) => p.fcLower);
+
+    const anomalyPts = sorted.map((p) => {
+      const match = anomalyByTime.get(p.time);
+      if (!match) return null;
+      return match.observed !== null ? match.observed : p.actual;
+    });
+
+    if (chartInstance) {
+      chartInstance.destroy();
+    }
+
+    if (typeof Chart === "undefined") {
+      return;
+    }
+
+    chartInstance = new Chart(ctx, {
+      type: "line",
+      data: {
+        labels,
+        datasets: [
+          {
+            label: "Normal Upper",
+            data: bandUppers,
+            borderColor: "transparent",
+            backgroundColor: "rgba(56, 189, 248, 0.08)",
+            pointRadius: 0,
+            fill: "+1",
+          },
+          {
+            label: "Normal Lower",
+            data: bandLowers,
+            borderColor: "transparent",
+            backgroundColor: "rgba(56, 189, 248, 0.08)",
+            pointRadius: 0,
+            fill: false,
+          },
+          {
+            label: "Expected Baseline",
+            data: expecteds,
+            borderColor: "#64748b",
+            borderDash: [5, 5],
+            borderWidth: 1.5,
+            pointRadius: 0,
+            tension: 0.25,
+          },
+          {
+            label: "Actual",
+            data: actuals,
+            borderColor: "#38bdf8",
+            borderWidth: 2,
+            pointRadius: 0,
+            tension: 0.2,
+          },
+          {
+            label: "Forecast Upper",
+            data: fcUppers,
+            borderColor: "transparent",
+            backgroundColor: "rgba(34, 197, 94, 0.14)",
+            pointRadius: 0,
+            fill: "+1",
+          },
+          {
+            label: "Forecast Lower",
+            data: fcLowers,
+            borderColor: "transparent",
+            backgroundColor: "rgba(34, 197, 94, 0.14)",
+            pointRadius: 0,
+            fill: false,
+          },
+          {
+            label: "24h Forecast (yhat)",
+            data: yhats,
+            borderColor: "#22c55e",
+            borderWidth: 2,
+            borderDash: [4, 3],
+            pointRadius: 0,
+            tension: 0.25,
+          },
+          {
+            label: "Anomalies",
+            data: anomalyPts,
+            borderColor: "#ef4444",
+            backgroundColor: "#ef4444",
+            pointRadius: 6,
+            pointHoverRadius: 8,
+            showLine: false,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: {
+            labels: {
+              color: "#cbd5e1",
+              filter: (item) => !item.text.includes("Upper") && !item.text.includes("Lower"),
+            },
+          },
+        },
+        scales: {
+          x: {
+            ticks: { color: "#94a3b8", maxTicksLimit: 12 },
+            grid: { color: "rgba(51, 65, 85, 0.35)" },
+          },
+          y: {
+            ticks: { color: "#94a3b8" },
+            grid: { color: "rgba(51, 65, 85, 0.35)" },
+          },
+        },
+      },
+    });
+    document.getElementById("chart-subtitle").textContent =
+      `Showing ${readings.length} readings + ${forecast.length}h Holt-Winters forecast for ${metricName}`;
+  }
+
+  function renderIncidentsTable(anomalies) {
+    const tbody = document.getElementById("incidents-tbody");
+    if (!anomalies.length) {
+      tbody.innerHTML = '<tr><td colspan="5" class="empty-state">No anomalies detected yet for this metric.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = anomalies.slice(0, 20).map((a) => {
+      const detTags = (a.detectors || []).map((d) => `<span class="detector-tag">${d}</span>`).join("");
+      const narrative = a.narrative ? `<div class="narrative">Summary: ${a.narrative}</div>` : "";
+      return `
+        <tr id="dash-row-${a.anomaly_id}">
+          <td>${formatUtcShort(a.start_time)}</td>
+          <td>
+            <div>${a.kind}</div>
+            <span class="badge sev-${a.severity}">${a.severity}</span>
+          </td>
+          <td>
+            <div>${a.explanation}</div>
+            ${narrative}
+            <div>${detTags}</div>
+          </td>
+          <td><span class="badge status-${a.status}" id="status-badge-${a.anomaly_id}">${a.status}</span></td>
+          <td>
+            <button class="btn-confirm" onclick="submitDashFeedback(${a.anomaly_id}, 'confirmed')">Confirm</button>
+            <button class="btn-fp" onclick="submitDashFeedback(${a.anomaly_id}, 'false_positive')">False Pos</button>
+          </td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  function renderThresholdLogs(logs) {
+    const box = document.getElementById("threshold-logs-box");
+    if (!logs.length) {
+      box.innerHTML = '<div style="color: var(--muted);">No adaptive threshold updates logged yet.</div>';
+      return;
+    }
+    box.innerHTML = logs.slice(0, 10).map((l) => `
+      <div class="log-item">
+        <div><strong>k: ${l.old_k} &rarr; ${l.new_k}</strong> <span style="color: var(--muted);">(${formatUtcShort(l.created_at)})</span></div>
+        <div style="color: #cbd5e1; margin-top: 2px;">${l.reason}</div>
+      </div>
+    `).join("");
+  }
+
+  window.submitDashFeedback = async (anomalyId, label) => {
+    try {
+      await apiJson(`/anomalies/${anomalyId}/feedback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ label, comment: "via Firebase Dashboard" }),
+      });
+      const badge = document.getElementById(`status-badge-${anomalyId}`);
+      if (badge) {
+        badge.className = `badge status-${label}`;
+        badge.textContent = label;
+      }
+      if (window.trackFirebaseEvent) {
+        window.trackFirebaseEvent("submit_feedback", { label });
+      }
+      await loadDashboard(false);
+    } catch (err) {
+      showBanner(`Feedback failed: ${err.message}`, true);
+    }
+  };
+
+  async function refreshMetricOptions(selectId = null) {
+    const res = await apiJson("/metrics?limit=200");
+    metricSelect.innerHTML = "";
+    if (!res.items.length) {
+      metricSelect.innerHTML = '<option value="">No metrics registered yet</option>';
+      return null;
+    }
+    for (const m of res.items) {
+      const opt = document.createElement("option");
+      opt.value = String(m.metric_id);
+      opt.textContent = `${m.name} (${m.unit || "units"})`;
+      if (selectId && Number(selectId) === m.metric_id) {
+        opt.selected = true;
+      }
+      metricSelect.appendChild(opt);
+    }
+    return metricSelect.value;
+  }
+
+  async function loadDashboard(clearBanner = true) {
+    if (clearBanner) hideBanner();
+    const metricId = metricSelect.value;
+    if (!metricId) {
+      document.getElementById("kpi-readings").textContent = "0";
+      document.getElementById("kpi-open").textContent = "0";
+      document.getElementById("kpi-k").textContent = "--";
+      return;
+    }
+
+    const days = Number(daysSelect.value || 14);
+    try {
+      const [health, readings, baselines, anomaliesRes, logs] = await Promise.all([
+        apiJson(`/metrics/${metricId}/health`),
+        apiJson(`/metrics/${metricId}/readings?days=${days}&limit=1000`),
+        apiJson(`/metrics/${metricId}/baseline`),
+        apiJson(`/anomalies?metric_id=${metricId}&limit=50`),
+        apiJson(`/metrics/${metricId}/threshold-logs`),
+      ]);
+
+      let forecast = [];
+      try {
+        forecast = await apiJson(`/metrics/${metricId}/forecast`);
+      } catch (_) {
+        forecast = [];
+      }
+
+      document.getElementById("kpi-readings").textContent = health.total_readings.toLocaleString();
+      document.getElementById("kpi-freshness").textContent =
+        health.freshness_minutes !== null
+          ? `Freshness: ${health.freshness_minutes} min ago`
+          : "No readings yet";
+      document.getElementById("kpi-open").textContent = String(health.open_anomalies);
+      document.getElementById("kpi-anomalies-total").textContent =
+        `Total incidents: ${anomaliesRes.total}`;
+      document.getElementById("kpi-k").textContent = health.k_multiplier.toFixed(2);
+      document.getElementById("kpi-coldstart").textContent = health.cold_start_ready
+        ? "Cold-start: Ready (>=14d)"
+        : "Cold-start: Needs >=14d history";
+
+      renderChart(
+        readings,
+        baselines,
+        forecast,
+        anomaliesRes.items,
+        health.k_multiplier,
+        health.name
+      );
+      renderIncidentsTable(anomaliesRes.items);
+      renderThresholdLogs(logs);
+    } catch (err) {
+      showBanner(`Error loading dashboard: ${err.message}`, true);
+    }
+  }
+
+  document.getElementById("btn-refresh").addEventListener("click", () => loadDashboard());
+  metricSelect.addEventListener("change", () => loadDashboard());
+  daysSelect.addEventListener("change", () => loadDashboard());
+
+  document.getElementById("btn-detect").addEventListener("click", async () => {
+    const metricId = metricSelect.value;
+    if (!metricId) return;
+    showBanner("Running 5-detector ensemble, explanations, and 24h Holt-Winters forecast...");
+    try {
+      const det = await apiJson(`/detect/${metricId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ score_days: 30, seed: 42 }),
+      });
+      if (window.trackFirebaseEvent) {
+        window.trackFirebaseEvent("run_detection", { metric_id: metricId, status: det.status });
+      }
+      showBanner(`Detection finished (${det.status}): scored ${det.points_scored} points, found ${det.incidents_detected} incidents.`);
+      await loadDashboard(false);
+    } catch (err) {
+      showBanner(`Detection failed: ${err.message}`, true);
+    }
+  });
+
+  document.getElementById("btn-simulate").addEventListener("click", async () => {
+    const profile = document.getElementById("sim-profile").value;
+    const seed = Math.floor(Math.random() * 900) + 1;
+    showBanner(`Simulating 45 days of '${profile}' in Cloud Firestore...`);
+    try {
+      const sim = await apiJson("/simulate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          profile,
+          metric_name: `${profile}_${seed}`,
+          days: 45,
+          seed,
+          n_anomalies: 15,
+          write_ground_truth: false,
+        }),
+      });
+      await apiJson(`/detect/${sim.metric_id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ score_days: 27, seed }),
+      });
+      await refreshMetricOptions(sim.metric_id);
+      if (window.trackFirebaseEvent) {
+        window.trackFirebaseEvent("run_simulation", { profile, metric_id: sim.metric_id });
+      }
+      showBanner(`Simulated ${sim.points_ingested} points for '${sim.metric_name}' and ran ensemble detection.`);
+      await loadDashboard(false);
+    } catch (err) {
+      showBanner(`Simulation failed: ${err.message}`, true);
+    }
+  });
+
+  loadDashboard();
+</script>
+{% endblock %}
